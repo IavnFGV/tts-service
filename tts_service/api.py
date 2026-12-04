@@ -19,10 +19,23 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 async def lifespan(app: FastAPI):
     logger.info("TTS service starting on %s:%s", settings.host, settings.port)
     logger.info("Configured voices: %s", [voice.id for voice in registry.voices])
+    warmup = None
     if settings.prefetch_voices_on_start:
-        logger.info("Prefetching all configured voices on startup")
-        await asyncio.to_thread(synthesizer.prefetch_models)
+        logger.info("Loading the Kokoro model in the background")
+        warmup = asyncio.create_task(asyncio.to_thread(synthesizer.prefetch_models))
+        warmup.add_done_callback(_log_warmup_result)
     yield
+    if warmup is not None:
+        warmup.cancel()
+
+
+def _log_warmup_result(task: asyncio.Task) -> None:
+    if task.cancelled():
+        return
+    if task.exception() is not None:
+        logger.error("Kokoro model warmup failed: %s", task.exception())
+    else:
+        logger.info("Kokoro model is ready")
 
 
 app = FastAPI(title="Internal TTS Service", version="0.1.0", lifespan=lifespan)

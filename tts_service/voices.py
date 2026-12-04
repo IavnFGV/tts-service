@@ -1,39 +1,34 @@
 from dataclasses import dataclass
 from typing import Dict
 
+# Kokoro v1.0 English voices. Id prefix: a = American, b = British; f/m = female/male.
+_ACCENTS = {"a": ("American English", "en-us"), "b": ("British English", "en-gb")}
+_GENDERS = {"f": "female", "m": "male"}
+_KOKORO_ENGLISH_VOICES = (
+    "af_alloy", "af_aoede", "af_bella", "af_heart", "af_jessica", "af_kore", "af_nicole",
+    "af_nova", "af_river", "af_sarah", "af_sky",
+    "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam", "am_michael", "am_onyx",
+    "am_puck", "am_santa",
+    "bf_alice", "bf_emma", "bf_isabella", "bf_lily",
+    "bm_daniel", "bm_fable", "bm_george", "bm_lewis",
+)
+
+
 @dataclass(frozen=True)
 class Voice:
     id: str
     label: str
-    model_name: str
+    lang: str
 
-VOICE_CATALOG: Dict[str, Voice] = {
-    "en_US_amy": Voice(
-        id="en_US_amy",
-        label="American English Amy (female)",
-        model_name="en_US-amy-medium",
-    ),
-    "en_US_lessac": Voice(
-        id="en_US_lessac",
-        label="American English Lessac (female)",
-        model_name="en_US-lessac-medium",
-    ),
-    "en_US_ryan": Voice(
-        id="en_US_ryan",
-        label="American English Ryan (male)",
-        model_name="en_US-ryan-high",
-    ),
-    "en_GB_alba": Voice(
-        id="en_GB_alba",
-        label="British English Alba (female)",
-        model_name="en_GB-alba-medium",
-    ),
-    "en_GB_alan": Voice(
-        id="en_GB_alan",
-        label="British English Alan (male)",
-        model_name="en_GB-alan-medium",
-    ),
-}
+
+def _build_voice(voice_id: str) -> Voice:
+    accent, lang = _ACCENTS[voice_id[0]]
+    name = voice_id.split("_", 1)[1].capitalize()
+    return Voice(id=voice_id, label=f"{accent} {name} ({_GENDERS[voice_id[1]]})", lang=lang)
+
+
+VOICE_CATALOG: Dict[str, Voice] = {voice_id: _build_voice(voice_id) for voice_id in _KOKORO_ENGLISH_VOICES}
+
 
 class VoiceRegistry:
     def __init__(self, enabled_voice_ids: list[str], default_voice_id: str):

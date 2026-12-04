@@ -6,7 +6,7 @@ Standalone internal TTS microservice for local speech synthesis.
 - Exposes internal HTTP endpoints: `/healthz`, `/voices`, `/v1/synthesize`
 - Accepts text and a configured voice id
 - Optionally accepts a playback speed coefficient from `0.1` to `5.0`
-- Synthesizes speech locally with Piper
+- Synthesizes speech locally with Kokoro v1.0 (fp16 ONNX build, `kokoro-onnx`)
 - Returns final audio as `audio/ogg` (Opus)
 
 ## Start locally
@@ -64,19 +64,24 @@ Use `.env` or environment variables. See `.env.example`.
 
 ## Architecture decisions
 - FastAPI for a small internal HTTP API
-- Piper for local model-based synthesis
+- Kokoro (82M, fp16 ONNX, ~350 MB RAM) for local synthesis; no system espeak-ng needed
 - `ffmpeg` for WAV-to-OGG/Opus conversion
 - voice catalog is fixed and validated; unknown voice ids fail closed
 - concurrency limited by `TTS_MAX_CONCURRENT_SYNTHESIS`
-- Piper model downloads are persisted under `TTS_VOICE_DIR`
+- Kokoro model files are downloaded once into `TTS_VOICE_DIR`, verified by SHA-256, and loaded in the background on startup (`TTS_PREFETCH_VOICES_ON_START`)
+- `speed` is accepted in `0.1`-`5.0` but clamped to Kokoro's `0.5`-`2.0`
 
 ## Available voices
-The service ships with five English Piper voices:
-- `en_US_amy` — American English Amy (female)
-- `en_US_lessac` — American English Lessac (female)
-- `en_US_ryan` — American English Ryan (male, high quality model `en_US-ryan-high`; the others are `medium`)
-- `en_GB_alba` — British English Alba (female)
-- `en_GB_alan` — British English Alan (male)
+Every Kokoro v1.0 English voice can be enabled through `TTS_ENABLED_VOICE_IDS`.
+Ids: `af_*` / `am_*` = American female / male, `bf_*` / `bm_*` = British female / male.
+
+- American female: `af_heart` (default), `af_bella`, `af_nicole`, `af_sarah`, `af_alloy`, `af_aoede`, `af_jessica`, `af_kore`, `af_nova`, `af_river`, `af_sky`
+- American male: `am_michael`, `am_fenrir`, `am_puck`, `am_adam`, `am_echo`, `am_eric`, `am_liam`, `am_onyx`, `am_santa`
+- British female: `bf_emma`, `bf_isabella`, `bf_alice`, `bf_lily`
+- British male: `bm_george`, `bm_fable`, `bm_lewis`, `bm_daniel`
+
+Enabled by default: `af_heart, af_bella, af_nicole, am_michael, am_fenrir, am_puck, bf_emma, bm_george`.
+Old Piper ids (`en_US_ryan` etc.) are rejected as unknown voices.
 
 Use `/voices` to discover them at runtime and pass `voice_id` to `/v1/synthesize`.
 
@@ -91,13 +96,13 @@ Example request:
 ```json
 {
   "text": "Hello world",
-  "voice_id": "en_US_amy",
+  "voice_id": "af_heart",
   "speed": 1.25
 }
 ```
 
 When `speed` is omitted, the service uses `1.0`.
-Internally this is translated to Piper's `length_scale` as `1.0 / speed`, so values above `1.0` speak faster and values below `1.0` speak slower.
+Values above `1.0` speak faster and values below `1.0` speak slower; Kokoro supports `0.5`-`2.0`, so values outside that range are clamped.
 
 ## GitHub secrets helper
 If you want to load multiple GitHub Actions secrets into a repository from one file, use:

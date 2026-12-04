@@ -30,19 +30,23 @@ class CommaSeparatedDotEnvSource(DotEnvSettingsSource):
 class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
-    default_voice_id: str = "en_US_lessac"
+    default_voice_id: str = "af_heart"
     enabled_voice_ids: list[str] = [
-        "en_US_amy",
-        "en_US_lessac",
-        "en_US_ryan",
-        "en_GB_alba",
-        "en_GB_alan",
+        "af_heart",
+        "af_bella",
+        "af_nicole",
+        "am_michael",
+        "am_fenrir",
+        "am_puck",
+        "bf_emma",
+        "bm_george",
     ]
     voice_dir: Path = Path("./data/voices")
     max_text_length: int = 500
     synthesis_timeout_sec: int = 30
     max_concurrent_synthesis: int = 1
-    prefetch_voices_on_start: bool = False
+    # Download and load the Kokoro model in the background on startup.
+    prefetch_voices_on_start: bool = True
 
     model_config = SettingsConfigDict(
         env_prefix="TTS_",

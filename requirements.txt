@@ -3,5 +3,5 @@ uvicorn==0.55.0
 python-dotenv==1.2.4
 pydantic==2.14.4
 pydantic-settings==2.16.3
-piper-tts==1.8.0
+kokoro-onnx==0.6.1
 PyNaCl==1.6.2

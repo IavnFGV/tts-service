@@ -2,18 +2,35 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
+import threading
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Dict
 
-from piper.config import SynthesisConfig
-from piper.download_voices import download_voice
-from piper.voice import PiperVoice
+import numpy as np
+from kokoro_onnx import Kokoro
 
 from .audio import convert_wav_to_ogg
 from .config import Settings
-from .voices import VoiceRegistry, Voice
+from .model_files import KOKORO_MODEL, KOKORO_VOICES, ensure_file
+from .voices import Voice, VoiceRegistry
+
+# kokoro-onnx accepts speed only in this range.
+MIN_SPEED = 0.5
+MAX_SPEED = 2.0
+
+
+def clamp_speed(speed: float) -> float:
+    return min(max(float(speed), MIN_SPEED), MAX_SPEED)
+
+
+def write_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(pcm.tobytes())
 
 
 class SynthesizerAdapter:
@@ -21,8 +38,9 @@ class SynthesizerAdapter:
         self.settings = settings
         self.registry = registry
         self.semaphore = asyncio.Semaphore(settings.max_concurrent_synthesis)
-        self.voices: Dict[str, PiperVoice] = {}
         self.executor = ThreadPoolExecutor(max_workers=settings.max_concurrent_synthesis)
+        self._kokoro: Kokoro | None = None
+        self._load_lock = threading.Lock()
 
     async def synthesize_ogg(self, text: str, voice_id: str, speed: float = 1.0) -> bytes:
         voice = self.registry.get_voice(voice_id)
@@ -37,34 +55,23 @@ class SynthesizerAdapter:
             )
 
     def _render(self, voice: Voice, text: str, speed: float) -> bytes:
-        piper_voice = self._get_voice(voice)
-        syn_config = self._build_synthesis_config(piper_voice, speed)
+        samples, sample_rate = self._get_kokoro().create(
+            text, voice=voice.id, speed=clamp_speed(speed), lang=voice.lang
+        )
         with tempfile.TemporaryDirectory() as tmpdir:
             wav_path = Path(tmpdir) / "output.wav"
             ogg_path = Path(tmpdir) / "output.ogg"
-            with wave.open(str(wav_path), "wb") as wav_file:
-                piper_voice.synthesize_wav(text, wav_file, syn_config=syn_config)
+            write_wav(wav_path, samples, sample_rate)
             convert_wav_to_ogg(wav_path, ogg_path)
             return ogg_path.read_bytes()
 
-    def _build_synthesis_config(self, voice: PiperVoice, speed: float) -> SynthesisConfig:
-        return SynthesisConfig(
-            length_scale=1.0 / speed,
-            noise_scale=voice.config.noise_scale,
-            noise_w_scale=voice.config.noise_w_scale,
-        )
-
-    def _get_voice(self, voice: Voice) -> PiperVoice:
-        if voice.id not in self.voices:
-            self.voices[voice.id] = self._load_voice(voice)
-        return self.voices[voice.id]
-
-    def _load_voice(self, voice: Voice) -> PiperVoice:
-        self.settings.voice_dir.mkdir(parents=True, exist_ok=True)
-        download_voice(voice.model_name, self.settings.voice_dir)
-        model_path = self.settings.voice_dir / f"{voice.model_name}.onnx"
-        return PiperVoice.load(model_path)
+    def _get_kokoro(self) -> Kokoro:
+        with self._load_lock:
+            if self._kokoro is None:
+                model_path = ensure_file(self.settings.voice_dir, KOKORO_MODEL)
+                voices_path = ensure_file(self.settings.voice_dir, KOKORO_VOICES)
+                self._kokoro = Kokoro(str(model_path), str(voices_path))
+            return self._kokoro
 
     def prefetch_models(self) -> None:
-        for voice in self.registry.voices:
-            self._get_voice(voice)
+        self._get_kokoro()

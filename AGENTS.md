@@ -1,7 +1,7 @@
 # Internal TTS Service Agent
 
 ## Purpose
-Standalone internal TTS service for converting text into `audio/ogg` using a local model.
+Standalone internal TTS service for converting text into `audio/ogg` using a local Kokoro model.
 
 ## How to start
 - Install Python dependencies: `python -m pip install -r requirements.txt`
